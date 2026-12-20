@@ -18,8 +18,7 @@ function dateParts(date = new Date()) {
 
 function eventEndTime() {
   const { year, month, day } = dateParts();
-  const target = `${year}-${month}-${day}T21:00:00-03:00`;
-  return new Date(target).getTime();
+  return new Date(`${year}-${month}-${day}T21:00:00-03:00`).getTime();
 }
 
 function eventStartTime() {
@@ -45,8 +44,9 @@ function ensurePlayer(jid, name) {
   `).run(jid, name || "Conquistador");
 }
 
-function creditDailyBank() {
-  const date = dateParts().year + "-" + dateParts().month + "-" + dateParts().day;
+export function creditDailyBank() {
+  const parts = dateParts();
+  const date = `${parts.year}-${parts.month}-${parts.day}`;
 
   const result = db.prepare(`
     INSERT OR IGNORE INTO daily_bank_credits (event_date, amount)
@@ -54,7 +54,9 @@ function creditDailyBank() {
   `).run(date);
 
   if (result.changes) {
-    db.prepare("UPDATE team_bank SET yuls = yuls + 100 WHERE id = 1").run();
+    db.prepare(
+      "UPDATE team_bank SET yuls = yuls + 100 WHERE id = 1"
+    ).run();
   }
 }
 
@@ -66,8 +68,16 @@ export function createEvent({
   riddleAnswer,
   organizer
 }) {
-  if (activeEvent()) {
-    throw new Error("Já existe uma Caça ao Tesouro ativa.");
+  const existingEvent = activeEvent();
+
+  if (existingEvent) {
+    if (now() >= existingEvent.ends_at) {
+      db.prepare(
+        "UPDATE events SET status='closed' WHERE id=?"
+      ).run(existingEvent.id);
+    } else {
+      throw new Error("Já existe uma Caça ao Tesouro ativa.");
+    }
   }
 
   if (!theme || !answer || !hint || !riddle || !riddleAnswer || !organizer) {
@@ -82,6 +92,10 @@ export function createEvent({
 
   const start = eventStartTime();
   const end = eventEndTime();
+
+  if (now() < start) {
+    throw new Error("A Caça ao Tesouro começa às 14h.");
+  }
 
   if (now() >= end) {
     throw new Error("O horário da Caça ao Tesouro já terminou hoje.");
@@ -106,13 +120,28 @@ export function createEvent({
 
   creditDailyBank();
 
-  return db.prepare("SELECT * FROM events WHERE id=?").get(event.lastInsertRowid);
+  return db.prepare(
+    "SELECT * FROM events WHERE id=?"
+  ).get(event.lastInsertRowid);
 }
 
 export function setWeekendPrize(values) {
   const event = activeEvent();
 
-  if (!event) throw new Error("Não existe evento ativo.");
+  if (!event) {
+    throw new Error("Não existe evento ativo.");
+  }
+
+  const weekday = new Intl.DateTimeFormat("en-US", {
+    weekday: "short",
+    timeZone: TIMEZONE
+  }).format(new Date(event.created_at));
+
+  if (weekday !== "Sat" && weekday !== "Sun") {
+    throw new Error(
+      "A premiação especial só pode ser configurada aos fins de semana."
+    );
+  }
 
   db.prepare(`
     UPDATE events
@@ -133,10 +162,17 @@ export function setWeekendPrize(values) {
 export function addHint(hint) {
   const event = activeEvent();
 
-  if (!event) throw new Error("Não existe evento ativo.");
+  if (!event) {
+    throw new Error("Não existe evento ativo.");
+  }
 
-  db.prepare("UPDATE events SET hint=? WHERE id=?")
-    .run(normalize(hint), event.id);
+  if (!normalize(hint)) {
+    throw new Error("A dica não pode estar vazia.");
+  }
+
+  db.prepare(
+    "UPDATE events SET hint=? WHERE id=?"
+  ).run(normalize(hint), event.id);
 }
 
 export function getStatus() {
@@ -161,7 +197,10 @@ export function handleGuess({ jid, name, text }) {
 
   const currentTime = now();
 
-  if (currentTime < event.created_at || currentTime > event.ends_at) {
+  if (
+    currentTime < event.created_at ||
+    currentTime >= event.ends_at
+  ) {
     return null;
   }
 
@@ -171,7 +210,6 @@ export function handleGuess({ jid, name, text }) {
     return "⛔ _O organizador do dia não pode participar desta Caça._";
   }
 
-  // Apenas o primeiro vencedor pode responder ao enigma.
   if (event.winner_jid) {
     if (event.winner_jid !== jid || event.riddle_winner_jid) {
       return null;
@@ -182,25 +220,26 @@ export function handleGuess({ jid, name, text }) {
     }
 
     const update = db.transaction(() => {
-      db.prepare("UPDATE players SET exp=exp+5 WHERE jid=?").run(jid);
-
-      if (event.weekend_yuls > 0 ||
-          event.weekend_dracmas > 0 ||
-          event.weekend_exp > 0) {
-        db.prepare(`
-          UPDATE players
-          SET yuls=yuls+?, dracmas=dracmas+?, exp=exp+?
-          WHERE jid=?
-        `).run(
-          event.weekend_yuls,
-          event.weekend_dracmas,
-          event.weekend_exp,
-          jid
-        );
-      }
+      db.prepare(
+        "UPDATE players SET exp=exp+5 WHERE jid=?"
+      ).run(jid);
 
       db.prepare(`
-        UPDATE events SET riddle_winner_jid=?
+        UPDATE players
+        SET yuls=yuls+?,
+            dracmas=dracmas+?,
+            exp=exp+?
+        WHERE jid=?
+      `).run(
+        event.weekend_yuls,
+        event.weekend_dracmas,
+        event.weekend_exp,
+        jid
+      );
+
+      db.prepare(`
+        UPDATE events
+        SET riddle_winner_jid=?
         WHERE id=? AND riddle_winner_jid IS NULL
       `).run(jid, event.id);
     });
@@ -212,7 +251,7 @@ export function handleGuess({ jid, name, text }) {
 *✨ Resposta correta!*
 _+5 EXP adicionados ao seu perfil._
 
-*🎁 Recompensa especial:* 
+*🎁 Recompensa especial:*
 +${event.weekend_yuls} Yuls
 +${event.weekend_dracmas} Dracmas
 +${event.weekend_exp} EXP
@@ -227,7 +266,10 @@ ${event.weekend_card ? `\n*Carta especial:* ${event.weekend_card}` : ""}`;
   const elapsed = currentTime - player.last_attempt_at;
 
   if (elapsed < cooldown) {
-    const remaining = Math.ceil((cooldown - elapsed) / 60000);
+    const remaining = Math.ceil(
+      (cooldown - elapsed) / 60000
+    );
+
     return `⏳ _Você precisa aguardar mais ${remaining} minuto(s) para tentar novamente._`;
   }
 
@@ -252,7 +294,10 @@ ${event.weekend_card ? `\n*Carta especial:* ${event.weekend_card}` : ""}`;
 
     if (!result.changes) return false;
 
-    db.prepare("UPDATE players SET yuls=yuls+50 WHERE jid=?").run(jid);
+    db.prepare(
+      "UPDATE players SET yuls=yuls+50 WHERE jid=?"
+    ).run(jid);
+
     return true;
   });
 
@@ -265,10 +310,13 @@ ${event.weekend_card ? `\n*Carta especial:* ${event.weekend_card}` : ""}`;
 export function closeEvent() {
   const event = activeEvent();
 
-  if (!event) throw new Error("Não existe evento ativo.");
+  if (!event) {
+    throw new Error("Não existe evento ativo.");
+  }
 
-  db.prepare("UPDATE events SET status='closed' WHERE id=?")
-    .run(event.id);
+  db.prepare(
+    "UPDATE events SET status='closed' WHERE id=?"
+  ).run(event.id);
 
   return `${banner("EVENTO ENCERRADO")}\n_A Caça ao Tesouro foi encerrada. Obrigado pela participação!_`;
 }
@@ -318,8 +366,9 @@ export function autoClose() {
   const event = activeEvent();
 
   if (event && now() >= event.ends_at) {
-    db.prepare("UPDATE events SET status='closed' WHERE id=?")
-      .run(event.id);
+    db.prepare(
+      "UPDATE events SET status='closed' WHERE id=?"
+    ).run(event.id);
 
     return `${banner("CAÇA ENCERRADA")}\n_O horário do evento terminou. Agradecemos a participação de todos!_`;
   }
