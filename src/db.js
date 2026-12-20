@@ -1,7 +1,13 @@
 
 import Database from "better-sqlite3";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 
-const db = new Database("black_clover_rpg.db");
+const dbPath = process.env.DB_PATH || "./black_clover_rpg.db";
+
+mkdirSync(dirname(resolve(dbPath)), { recursive: true });
+
+const db = new Database(dbPath);
 
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
