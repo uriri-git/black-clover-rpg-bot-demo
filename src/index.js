@@ -20,7 +20,8 @@ import {
   balance,
   ranking,
   dailyHint,
-  autoClose
+  autoClose,
+  creditDailyBank
 } from "./treasure.js";
 
 import { banner, huntIntro } from "./messages.js";
@@ -44,12 +45,16 @@ const isAdmin = jid =>
   admins.has((jid || "").split("@")[0].replace(/\D/g, ""));
 
 const send = (jid, text, mentions = []) => {
-  if (!sock) throw new Error("Bot ainda não está conectado.");
+  if (!sock) {
+    throw new Error("Bot ainda não está conectado.");
+  }
+
   return sock.sendMessage(jid, { text, mentions });
 };
 
 async function startBot() {
   if (reconnecting) return;
+
   reconnecting = true;
 
   try {
@@ -123,6 +128,7 @@ async function startBot() {
           "";
 
         const text = body.trim();
+
         if (!text) continue;
 
         try {
@@ -141,6 +147,7 @@ async function startBot() {
                 jid,
                 `${banner("CONFIGURAÇÃO")}\n_Use:_ \`!caca criar | Tema | Palavra | Dica | Pergunta bônus | Resposta bônus\``
               );
+
               continue;
             }
 
@@ -170,6 +177,7 @@ async function startBot() {
               jid,
               `${banner("NOVA DICA")}\n\n_${hint}_`
             );
+
             continue;
           }
 
@@ -197,6 +205,7 @@ async function startBot() {
               jid,
               `${banner("PREMIAÇÃO CONFIGURADA")}\n_O prêmio especial foi registrado._`
             );
+
             continue;
           }
 
@@ -250,6 +259,7 @@ async function startBot() {
 
   } catch (error) {
     reconnecting = false;
+
     console.error("Falha ao iniciar:", error);
 
     clearTimeout(reconnectTimer);
@@ -258,15 +268,18 @@ async function startBot() {
 }
 
 setInterval(async () => {
-  if (!sock) return;
-
   try {
+    creditDailyBank();
+
+    if (!sock) return;
+
     const groups = await sock.groupFetchAllParticipating();
 
     const ended = autoClose();
 
     const shouldSendHint =
-      !ended && Date.now() - lastHintAt >= 3 * 60 * 60 * 1000;
+      !ended &&
+      Date.now() - lastHintAt >= 3 * 60 * 60 * 1000;
 
     const hint = shouldSendHint ? dailyHint() : null;
 
@@ -283,6 +296,7 @@ setInterval(async () => {
     if (hint) {
       lastHintAt = Date.now();
     }
+
   } catch (error) {
     console.error("Rotina automática:", error.message);
   }
