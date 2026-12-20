@@ -1,5 +1,8 @@
 node_modules/
 .env
+auth/
 auth_info/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
