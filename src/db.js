@@ -1,6 +1,8 @@
+
 import Database from "better-sqlite3";
 
 const db = new Database("black_clover_rpg.db");
+
 db.pragma("journal_mode = WAL");
 db.pragma("foreign_keys = ON");
 
@@ -13,6 +15,7 @@ CREATE TABLE IF NOT EXISTS players (
   exp INTEGER NOT NULL DEFAULT 0,
   last_attempt_at INTEGER NOT NULL DEFAULT 0
 );
+
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   theme TEXT NOT NULL,
@@ -31,6 +34,7 @@ CREATE TABLE IF NOT EXISTS events (
   weekend_exp INTEGER NOT NULL DEFAULT 0,
   weekend_card TEXT NOT NULL DEFAULT ''
 );
+
 CREATE TABLE IF NOT EXISTS attempts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   event_id INTEGER NOT NULL,
@@ -39,10 +43,17 @@ CREATE TABLE IF NOT EXISTS attempts (
   answer TEXT NOT NULL,
   FOREIGN KEY(event_id) REFERENCES events(id)
 );
+
 CREATE TABLE IF NOT EXISTS team_bank (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   yuls INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE TABLE IF NOT EXISTS daily_bank_credits (
+  event_date TEXT PRIMARY KEY,
+  amount INTEGER NOT NULL DEFAULT 100
+);
+
 INSERT OR IGNORE INTO team_bank (id, yuls) VALUES (1, 0);
 `);
 
